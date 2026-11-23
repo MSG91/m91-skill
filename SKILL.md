@@ -145,7 +145,10 @@ curl -sS -X POST "$M91_SEND_LINK" -H 'Content-Type: application/json' -d '{
 ```
 
 **The title says what happened and why the person is needed**, because it is read on a
-locked screen. The description holds the detail they need to choose. Labels can be at
+locked screen, and read aloud on the escalation call (first 100 characters), so use plain
+words with the key fact first. The call also reads the labels as a keypad menu and takes
+the answer (same key twice), so labels must make sense spoken too; an option that requires
+a note or attachment can only be answered in the app. The description holds the detail they need to choose. Labels can be at
 most 24 characters.
 
 **Choose buttons from what the software needs back.** These shapes are examples, not
@@ -405,7 +408,12 @@ their phones; it is the alarm), and step 6 is item 5 below.
    (ISO dates on when it was raised, inclusive). Over REST, arrays are comma-separated:
    `?severity=HIGH,CRITICAL&from=2026-11-01`. Each row has `_id, title, description,
    severity, status, channelId, channelName, createdAt, responseOptions, decision,
-   myState`; `inbox.get(id)` adds `attachments`, `responses` (with `via`) and `other`.
+   myState, other, canClose`; `inbox.get(id)` adds `attachments` and `responses`
+   (with `via`). **Draw every card, its answer buttons, Other and Close, from the
+   row.** Never call `get(id)` for each row: a list of 100 then waits on 100
+   requests before its buttons appear. Call `get(id)` once, when an alert is
+   opened, for its files and answers. A tab's count is `meta.total`, not the
+   number of rows loaded.
    An alert this person answered PERSONAL while it waits on others is in none of the
    three; `get(id)` still returns it.
 
@@ -430,7 +438,7 @@ their phones; it is the alarm), and step 6 is item 5 below.
 
    Closing: `inbox.close(id)` (`POST /api/v1/inbox/:id/close`), exactly as Close
    alert in the M91 app: it ends for everyone, every phone stops, final. Only when
-   `alert.canClose` (on `get()` and every event's `alert`, not on rows); it is false
+   `alert.canClose` (on every row, `get()` and every event's `alert`); it is false
    only while a SHARED answer is still up for grabs, and the server refuses then
    with `CLOSE_NOT_ALLOWED`. Never compute it yourself.
 4. **Ring the M91 way, exactly:**
