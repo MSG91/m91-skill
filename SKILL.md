@@ -157,6 +157,8 @@ text to copy:
 | The software needs to… | Options | They see |
 |---|---|---|
 | ask for authorization | two `SHARED`, negative with `required: ["note"]` | Approve · Reject (asks why) |
+| get a decision made in the product's own panel | two `SHARED` with `url` and `"confirm": true` | Approve ↗ · Reject ↗ (opens the panel) |
+| send people somewhere as they answer | `SHARED` with `url` | Join call ↗ |
 | ask a question, get a decision | each real answer as `SHARED`, free text stays on | Google · Email · their own words |
 | verify something | a `SHARED` option for each verdict | It's right · It's wrong · Leave it out |
 | hand over (take over or act physically) | one `SHARED` claim + one `PERSONAL` | Take over · Seen / On my way · Seen |
@@ -169,6 +171,17 @@ text to copy:
   `decision` is set. `PERSONAL` means "I am aware" and never sets `decision`, so "Seen"
   can never be read as "Approved".
 - **One button is not a choice.** Ask yourself what the *different* answers are.
+- **A link on a button, not in the description.** `url` opens on tap. Without `confirm`
+  the tap is the answer (joining a call). With `"confirm": true` the tap only opens the
+  link with `m91_token` added, and the product's server records the real outcome with
+  `POST /api/v1/alerts/respond {"token", "option"}` after the action is done there, so
+  M91 never says "Approved" for something nobody approved. Choose `confirm` over a
+  `callbackUrl` when the person must do the action in the product's own app under its own
+  login (so the product knows which of its users did it); when the server can act alone, a
+  callback is enough. The product's app still checks the person's permission, handles a
+  refusal that arrives after its action, and removes `m91_token` from the address bar. Wire both halves: the panel
+  keeps `m91_token` (through its login), the server sends it. A `confirm` option needs a
+  `url` and cannot have `required`. Details: api.md#option-links.
 
 **Severity sets how hard M91 tries:**
 
