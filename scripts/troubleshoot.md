@@ -107,6 +107,11 @@ explanation.
 - **Cause** — a label longer than 24 characters (it has to be readable as a button at 3am), two labels that differ only by case, more than 20 options on a `POST`, or more than 6 on the `?respond=` link form
 - **Fix** — shorten the labels, make them distinct, and cut the list. More than two or three choices on an alert is almost always a design problem rather than a limit problem — the person reading it is half-awake
 
+### 400 VALIDATION_ERROR — confirm or url on a response option
+- **Match** — `"confirm needs a url to open"`, `"an option with confirm cannot require a note or attachment"`, `"must be an https link"`
+- **Cause** — `confirm: true` with no `url`, `confirm` together with `required`, or a `url` that is not `https://`
+- **Fix** — give every `confirm` option an `https` `url`, and move `required` off it (the person answers in your app, not in M91). See [Links on answers](api.md#option-links)
+
 ### 400 VALIDATION_ERROR — isAutoClose not a boolean
 - **Match** — `"isAutoClose must be true or false"`
 - **Cause** — on the `POST`, a string `"true"` instead of a real JSON boolean. On the link form, a value outside the accepted spellings
@@ -140,7 +145,7 @@ explanation.
 ### delivered: 0
 - **Match** — `"delivered":0` alongside `"success":true`
 - **Cause** — on a `201`, the alert was created and nothing was sent to anybody, because no recipient has a device registered. On a `200`, it was a repeat.
-- **Why** — On a `201`, check `unregistered` and `noDevice`, which say which kind. On a `200`, `"deduplicated":true` is also present and nobody needed alerting again
+- **Why** — On a `201`, check `unregistered`, `noDevice` and `muted`, which say which kind; `"mutedForEveryone":true` means an owner or manager has muted the channel. On a `200`, `"deduplicated":true` is also present and nobody needed alerting again
 - **Fix** — assert on `delivered`, not on the status code, and check `deduplicated` first so a suppressed repeat is not read as a failure. If `deduplicated` is absent, the roster is the problem: invites accepted, app installed, signed in, and opened at least once on each phone
 
 ### unregistered is not empty
@@ -152,6 +157,11 @@ explanation.
 - **Match** — `"noDevice":1` or higher in the send response
 - **Cause** — those people accepted **and** signed in, but have no device registered, so nothing was sent to them. Most often the app was reinstalled or restored and has not been opened since; the app registers its device token on every launch, so it has had no chance to
 - **Fix** — they open the M91 app once. It registers on launch, and every alert after that reaches them. From the channel screen they look like ordinary members, which is why this is reported separately
+
+### muted is not zero, or mutedForEveryone is true
+- **Match** — `"muted":1` or higher, or `"mutedForEveryone":true`, in the send response
+- **Cause** — those people muted alerts in the M91 app (all alerts, or this channel), or an owner or manager muted the channel for everyone, for at most 4 hours (2 for all alerts). The alert is saved and listed for them, and answerable; their phone shows it silently (no sound, no vibration) and they are not rung, re-rung or called
+- **Fix** — nothing in the request. It ends by itself; in the app, Unmute ends it sooner. Alerts sent while muted do not ring when the mute ends
 
 ### Sent, reported delivered, and the phone still stayed silent
 - no `match` — a normal `201` with a non-zero `delivered`
@@ -221,6 +231,28 @@ explanation.
 - no `match` — sends return `200` with `"deduplicated":true` forever
 - **Cause** — an alert was opened with a `customId` and never closed. While it is open, every repeat of that id is absorbed
 - **Fix** — close it, by `customId` from your own code or by a person in the app. Then design the close in: every `customId` you open needs a path that closes it when the condition clears
+
+## Confirming an answer from your server
+
+### 403 invalid_token on POST /api/v1/alerts/respond
+- **Cause** — `token` is not the `m91_token` from an option's link: it was cut short, came from somewhere else (an API key or send link is not accepted here), or is older than 7 days
+- **Fix** — send the `m91_token` query parameter exactly as your app received it. A token older than 7 days needs a fresh tap in M91
+
+### 403 alert_reopened
+- **Cause** — the token was made before the alert was closed and came back under the same `customId`. It belongs to the old occurrence, so it cannot answer the new one
+- **Fix** — nothing to retry with that token. The person taps the option again in M91 to get a fresh link for the alert as it is now
+
+### 403 option_not_confirmable
+- **Cause** — `option` names an option sent without `confirm: true`. Only `confirm` options can be answered by your server
+- **Fix** — send the label of a `confirm` option, or add `confirm: true` to that option when raising the alert
+
+### 403 already_closed, already_claimed or already_responded on POST /api/v1/alerts/respond
+- **Cause** — the alert ended, somebody else already took it, or this person already gave a different answer. Answers are final
+- **Fix** — nothing to retry. Repeating the same token and option that already succeeded returns `200` with `duplicate: true`, never one of these
+
+### The person tapped Approve but no answer was recorded
+- **Cause** — this is how `confirm` works: the tap only opens your link. The answer is recorded when your server calls `POST /api/v1/alerts/respond`
+- **Fix** — check that your app keeps `m91_token` through its login redirect and that your server makes the call after the action
 
 ## Reading back a decision
 
@@ -352,7 +384,7 @@ Errors from `/api/v1/app-tokens` and `/api/v1/inbox/*`. The guide is
 ### 403 CLOSE_NOT_ALLOWED
 - **Match** — `"code":"CLOSE_NOT_ALLOWED"`, `Somebody has to take this alert before it can be closed.`
 - **Cause** — `POST /api/v1/inbox/:id/close` while a SHARED answer is still up for grabs: closing then would end the alert for everyone while nobody has taken the work
-- **Fix** — show Close only when the alert's `canClose` is true. It turns true once somebody takes the alert or everyone has answered; the channel's owner may always close
+- **Fix** — show Close only when the alert's `canClose` is true. It turns true once somebody takes the alert or everyone has answered; the channel's owner and managers may always close
 
 ### 403 UNKNOWN_RESPONSE_OPTION or OTHER_NOT_OFFERED
 - **Cause** — `optionIndex` is not a position in this alert's `responseOptions`, or `-1` (Other) on an alert with `other: false`
