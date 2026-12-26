@@ -116,6 +116,7 @@ back.
 | Each customer wakes **their own** people | **each customer's send link** | stored per customer, pasted into a setup screen you build (step 5) |
 | A person chosen at runtime by phone number | an **API key** (`m91sk_…`) | project secrets |
 | The signed-in user of the product's **own app** sees and answers their alerts there | an **app token** (`m91at_…`), minted per person by your server from the API key | never stored: your app fetches it from your server (step 7) |
+| The product's users **connect their own M91 account** to it, and it creates channels and sends alerts for each of them | **Connect M91 (OAuth 2.0)**: the product's `client_id` and `client_secret` (from Settings → OAuth apps), then an access and refresh token per user | client secret in project secrets; each user's tokens encrypted with that user |
 
 - **Send link:** the token is in the URL, so the link is a credential. Never put it in
   source, a commit, a client bundle or a logged URL. Scale does not change this choice:
@@ -126,6 +127,18 @@ back.
   it returned. A person gets the key in the M91 app under Settings → API keys →
   Create a key, and it is shown only once. Run `scripts/m91.sh <cmd> --help` and see
   [api.md#credentials](https://m91-api.msg91.com/api/public/api.md#credentials).
+- **Connect M91 (OAuth 2.0):** for a SaaS whose users should own their M91 channels while
+  the product sets them up (MSG91 Hello is the first). Anyone creates the product's app in the
+  M91 app under Settings → OAuth apps (or `POST /api/v1/developer-apps` with an API key) and
+  gets a `client_id` and a once-shown `client_secret` at once; there is no review. Each user is
+  sent to `/oauth/authorize`, signs in on M91's page with their phone and a text code and taps
+  Allow; the server swaps the returned `code` at `POST /oauth/token` for that user's access
+  token (24 hours) and refresh token (`m91rt_…`, replaced on every use), then calls
+  `/api/v1/channels…` with `Authorization: Bearer <token>`.
+  It never gets a send link; it alerts with `POST /api/v1/channels/:id/alerts`, and every
+  other `/api/v1` route answers `403`. A user can disconnect in the M91 app (Settings →
+  Connected apps); the next call then gets `401`: show Connect M91 again. See
+  [api.md#connected-apps](https://m91-api.msg91.com/api/public/api.md#connected-apps).
 - No credential can be generated, guessed or derived. If you do not have one, read it
   from configuration and carry on. Step 6 asks the user for each one.
 
@@ -273,7 +286,7 @@ or can't resolve a customer on its own.
 
 1. Install M91        [App Store] [Google Play]
 2. Create a channel and add whoever should answer
-3. Tap ✈ on the channel, copy the link, paste it here
+3. Tap ✈ on the channel, tap Copy send link, paste it here
 
 [ paste link ]   [Ring my phone to test]
 ✓ Connected to "Finance approvals" · 3 people
@@ -577,6 +590,7 @@ their phones; it is the alarm), and step 6 is item 5 below.
 | `isAutoClose` defaults to `false` | a `SHARED` answer stands the other phones down but leaves the alert open |
 | `responseOptions` omitted, or `[]` without `isAutoClose` | the alert rings and nothing can ever close it |
 | One response per person, and it is final | a change of mind is a new alert |
+| A connected app's user must tap Allow on M91's page first | there is no token until they do; a `401` later means they disconnected or connected again: delete the token and show Connect M91 |
 | An app token is for one person and lasts an hour | mint it on your server from the session's phone; never ship the API key in an app |
 | 60 alerts a minute per link, then `429` with `Retry-After` | usually a missing `customId` or a retry loop with no backoff |
 | `title` is 5–2000 characters, a label at most 24 | write a title someone can read on a locked screen |

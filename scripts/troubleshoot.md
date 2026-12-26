@@ -61,7 +61,7 @@ explanation.
 - **Match** — `"code":"UNAUTHORIZED"`, `"Invalid sender token"`
 - **Cause** — the token in the path is wrong, was revoked, or the URL was assembled from parts rather than pasted whole.
 - **Why** — A trailing slash, a URL-encoded segment, a truncated copy, or a base URL and token joined in code all produce this
-- **Fix** — copy the link again from the M91 app (channel → paper-plane icon → **Send alert link**) and use it verbatim as one opaque string. Verify with a bare `GET`, which alerts nobody and names the channel. Revoked links are not recoverable — there is no rotation, so a revoked link is replaced by a new one
+- **Fix** — copy the link again from the M91 app (channel → paper-plane icon → **Copy send link**) and use it verbatim as one opaque string. Verify with a bare `GET`, which alerts nobody and names the channel. Revoked links are not recoverable — there is no rotation, so a revoked link is replaced by a new one
 
 ### A bare GET returns `ok: true` but nothing happens
 - **Match** — `{"success":true,"data":{"ok":true,"channel":{...}}}`
@@ -328,7 +328,8 @@ alerting somebody directly.
 - **Cause** — an API key provisions channels and alerts individuals. Alerting a
   whole channel is the send link's job.
 - **Fix** — `POST /api/v1/channels` returns the channel's `sendLink`. Store it
-  and use that to alert the channel.
+  and use that to alert the channel. A connected app (OAuth) has no `sendLink`,
+  and uses `POST /api/v1/channels/:id/alerts` instead.
 
 ### Closing an alert raised for a person
 - `match`: `"NOT_FOUND"` on `POST /api/v1/alerts/close`
@@ -336,6 +337,66 @@ alerting somebody directly.
   was raised for, or the alert is already closed.
 - **Fix** — pass the same `customId` and phone number used to raise it. An
   already-closed alert is not an error worth retrying.
+
+## Connect M91 (OAuth 2.0)
+
+Errors for a product that connects its users' M91 accounts. The guide is
+[Connect M91](https://m91-api.msg91.com/api/public/api.md#connected-apps). `/oauth/token` and
+`/oauth/revoke` answer in OAuth's own shape, `{ "error": "…" }`.
+
+### "This link can't be used" on /oauth/authorize
+- **Cause** — the `client_id` is unknown or switched off, or `redirect_uri` is
+  not exactly one of your registered callback URLs (an extra path, query
+  string, `http` or another subdomain all count as different).
+- **Fix** — send exactly the registered URL. Add a new one in Settings → OAuth apps.
+
+### 400 invalid_grant on /oauth/token
+- **Match** — `"invalid_grant"`
+- **Cause** — a code: already used, older than 2 minutes, issued for another
+  client, `redirect_uri` is not the one sent to `/oauth/authorize`, or the PKCE
+  `code_verifier` is missing or wrong. A refresh token: already used (refresh
+  one user at a time and save the new one every time), the user disconnected,
+  or you revoked.
+- **Fix** — a code: swap it once, straight away, from your callback, with the
+  same `redirect_uri` and verifier; otherwise send the user through
+  `/oauth/authorize` again. A refresh token: reload the pair you saved last; if
+  that fails too, show "Connect M91" again.
+
+### 401 This token expired on an API call
+- **Match** — `"This token expired. Refresh it."`
+- **Cause** — access tokens last 24 hours (`expires_in`).
+- **Fix** — swap the refresh token at `POST /oauth/token`
+  (`grant_type=refresh_token`), save the new pair, and repeat the call.
+
+### 401 invalid_client on /oauth/token or /oauth/revoke
+- **Match** — `"invalid_client"`
+- **Cause** — wrong `client_id` or `client_secret`, the secret was rotated, or
+  the app was switched off.
+- **Fix** — check your secrets. If a secret leaked, get a new one in Settings → OAuth apps.
+
+### 401 on an API call with a connected app's token
+- **Match** — `"This API key was revoked"` or `"This app was switched off"`
+- **Cause** — the user disconnected you in the M91 app, you revoked the token,
+  the user connected again (which replaces the old token), or the M91 team
+  switched the app off.
+- **Fix** — delete the tokens and show "Connect M91" again. Switched off: talk to the M91 team.
+
+### 403 FORBIDDEN — not_for_connected_apps
+- **Match** — `"not_for_connected_apps"`
+- **Cause** — the route is not open to connected apps, such as `/api-keys`,
+  `/app-tokens`, `/recipients` or `/alerts`.
+- **Fix** — alert through `POST /api/v1/channels/:id/alerts` on a channel you created.
+
+### 403 FORBIDDEN — cannot_remove_owner
+- **Match** — `"cannot_remove_owner"` on `DELETE /api/v1/channels/:id/members/:phone`
+- **Cause** — a connected app tried to remove the user themselves from their channel.
+- **Fix** — remove other people only. The user leaves a channel in the M91 app.
+
+### 404 channel_not_found with a connected app's token
+- **Match** — `"channel_not_found"`
+- **Cause** — the channel was not created by your app for this user, was
+  deleted, or the id is wrong.
+- **Fix** — list yours with `GET /api/v1/channels`.
 
 ## M91 in your app
 
