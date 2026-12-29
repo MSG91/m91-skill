@@ -205,6 +205,9 @@ text to copy:
 | `HIGH` | yes | only if nobody has responded or opened it for 3 minutes |
 | `CRITICAL` | yes | always. Use it only when money or safety is draining |
 
+After 5 `MEDIUM` or `LOW` alerts from one channel reach a person within 5 minutes, the
+next ones arrive silently (still delivered, still repeating). Send what must ring as `HIGH`.
+
 **`customId` names the condition, not the event.** Use the same string every time the
 same thing is detected (`payments-500s`, `disk-full-node7`). Never put a timestamp, a
 UUID or a run id in it. A repeat while the alert is open alerts nobody and still returns
